@@ -1,17 +1,17 @@
 import {useCallback,useEffect,useState} from 'react';
 import type {FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {LayoutDashboard,CalendarDays,Users,LogOut,Plus,ArrowUpRight,ShieldCheck,Trash2,Edit3,CheckCircle2,KeyRound,ScanLine,Copy,Search} from 'lucide-react';
+import {LayoutDashboard,CalendarDays,Users,LogOut,Plus,ArrowUpRight,ShieldCheck,Trash2,Edit3,CheckCircle2,KeyRound,ScanLine,Copy,Search,Activity} from 'lucide-react';
 import Brand from './Brand';
 import {api,errMsg,fmtDate} from './api';
 import {themes} from './themes';
 import type {EventRecord,GuestRecord,Stats} from './types';
 
 /* ---------- formulário de evento ---------- */
-type EForm={title:string;slug:string;category:string;host_names:string;event_date:string;time:string;venue_name:string;venue_address:string;venue_city:string;venue_maps_url:string;description:string;subtitle:string;status:'draft'|'published';cover_image:string;gallery:string;schedule:string;template_id:string;rsvp_enabled:boolean;rsvp_note:string;accent:string;accent_soft:string};
-const blankEvent:EForm={title:'',slug:'',category:'Casamento',host_names:'',event_date:'',time:'',venue_name:'',venue_address:'',venue_city:'',venue_maps_url:'',description:'',subtitle:'',status:'draft',cover_image:'',gallery:'',schedule:'',template_id:'',rsvp_enabled:true,rsvp_note:'',accent:'#C6A15B',accent_soft:'#F6F0E5'};
+type EForm={title:string;slug:string;category:string;host_names:string;event_date:string;time:string;venue_name:string;venue_address:string;venue_city:string;venue_maps_url:string;description:string;subtitle:string;status:'draft'|'published';cover_image:string;gallery:string;schedule:string;template_id:string;animation_id:string;rsvp_enabled:boolean;rsvp_note:string;accent:string;accent_soft:string};
+const blankEvent:EForm={title:'',slug:'',category:'Casamento',host_names:'',event_date:'',time:'',venue_name:'',venue_address:'',venue_city:'',venue_maps_url:'',description:'',subtitle:'',status:'draft',cover_image:'',gallery:'',schedule:'',template_id:'',animation_id:'envelope',rsvp_enabled:true,rsvp_note:'',accent:'#C6A15B',accent_soft:'#F6F0E5'};
 const categories=['Casamento','Aniversário','Festa infantil','Batizado','Corporativo','Outro'];
-function toForm(e:EventRecord):EForm{return {title:e.title,slug:e.slug,category:e.category,host_names:e.host_names||'',event_date:e.event_date||'',time:e.time||'',venue_name:e.venue_name||'',venue_address:e.venue_address||'',venue_city:e.venue_city||'',venue_maps_url:e.venue_maps_url||'',description:e.description||'',subtitle:e.subtitle||'',status:e.status,cover_image:e.cover_image||'',gallery:e.gallery.join('\n'),schedule:e.schedule.map(s=>s.time?`${s.time} | ${s.title}`:s.title).join('\n'),template_id:e.template_id||'',rsvp_enabled:e.rsvp_enabled,rsvp_note:e.rsvp_note||'',accent:e.accent||'#C6A15B',accent_soft:e.accent_soft||'#F6F0E5'}}
+function toForm(e:EventRecord):EForm{return {title:e.title,slug:e.slug,category:e.category,host_names:e.host_names||'',event_date:e.event_date||'',time:e.time||'',venue_name:e.venue_name||'',venue_address:e.venue_address||'',venue_city:e.venue_city||'',venue_maps_url:e.venue_maps_url||'',description:e.description||'',subtitle:e.subtitle||'',status:e.status,cover_image:e.cover_image||'',gallery:e.gallery.join('\n'),schedule:e.schedule.map(s=>s.time?`${s.time} | ${s.title}`:s.title).join('\n'),template_id:e.template_id||'',animation_id:e.animation_id||'envelope',rsvp_enabled:e.rsvp_enabled,rsvp_note:e.rsvp_note||'',accent:e.accent||'#C6A15B',accent_soft:e.accent_soft||'#F6F0E5'}}
 function toPayload(f:EForm){
   const lines=(s:string)=>s.split('\n').map(x=>x.trim()).filter(Boolean);
   return {...f,gallery:lines(f.gallery),schedule:lines(f.schedule).map(l=>{const i=l.indexOf('|');return i>=0?{time:l.slice(0,i).trim(),title:l.slice(i+1).trim()}:{time:'',title:l}})};
@@ -23,7 +23,7 @@ export default function Admin(){
   const [auth,setAuth]=useState<'loading'|'out'|'in'>('loading');
   const [adminEmail,setAdminEmail]=useState('');
   const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false);
-  const [tab,setTab]=useState<'overview'|'events'|'guests'>('overview');
+  const [tab,setTab]=useState<'overview'|'events'|'guests'|'system'>('overview');
   const [events,setEvents]=useState<EventRecord[]>([]);
   const [stats,setStats]=useState<Stats|null>(null);
   const [error,setError]=useState('');
@@ -55,7 +55,7 @@ export default function Admin(){
     try{await api(`/admin/events/${ev.id}/publish`,{method:'POST',body:{status:ev.status==='published'?'draft':'published'}});await loadAll()}catch(err){setError(errMsg(err))}
   }
   async function deleteEvent(ev:EventRecord){
-    if(!confirm(`Eliminar "${ev.title}" e todos os seus convidados? Esta ação não pode ser desfeita.`))return;
+    if(!confirm(`Arquivar "${ev.title}"? O evento deixa de aparecer publicamente, mas todos os convidados, PINs, confirmações e check-ins serão preservados.`))return;
     setError('');
     try{await api(`/admin/events/${ev.id}`,{method:'DELETE'});if(editing===ev.id){setEditing(null);setForm(blankEvent)}await loadAll()}catch(err){setError(errMsg(err))}
   }
@@ -65,7 +65,7 @@ export default function Admin(){
   if(auth==='out')return <div className="auth-screen"><Link to="/" className="back-home">← Voltar ao site</Link><div className="auth-card"><Brand/><span className="section-kicker">ÁREA RESERVADA</span><h1>Bem-vindo<br/><em>de volta.</em></h1><p>Entre com a conta de administrador.</p>
     <form onSubmit={login}><label>Email de acesso</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} required autoComplete="username"/><label>Palavra-passe</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required autoComplete="current-password"/><button className="button-gold full" disabled={busy}>{busy?'A entrar…':'Entrar no painel'} <ArrowUpRight size={16}/></button></form>{error&&<p className="error">{error}</p>}</div></div>;
 
-  const nav=[['overview','Visão geral',LayoutDashboard],['events','Eventos',CalendarDays],['guests','Convidados',Users]] as const;
+  const nav=[['overview','Visão geral',LayoutDashboard],['events','Eventos',CalendarDays],['guests','Convidados',Users],['system','Verificador do sistema',Activity]] as const;
   return <div className="dashboard"><aside className="sidebar"><Brand/><div className="side-label">ESPAÇO DE TRABALHO</div>
     {nav.map(([id,label,Icon])=><button key={id} className={tab===id?'selected':''} onClick={()=>setTab(id)}><Icon size={17}/>{label}</button>)}
     <Link className="side-link" to="/checkin"><ScanLine size={17}/>Check-in</Link>
@@ -95,6 +95,9 @@ export default function Admin(){
         <label>Galeria (um endereço de imagem por linha, máx. 12)<textarea value={form.gallery} onChange={e=>setForm({...form,gallery:e.target.value})}/></label>
         <label>Programação (uma linha por momento: 16:00 | Cerimónia)<textarea value={form.schedule} onChange={e=>setForm({...form,schedule:e.target.value})}/></label>
         <label>Modelo visual do convite<select value={form.template_id} onChange={e=>{const t=themes.find(x=>x.id===e.target.value);setForm({...form,template_id:e.target.value,accent:t?t.accent:form.accent})}}><option value="">Predefinido</option>{themes.map(t=><option key={t.id} value={t.id}>{t.category} — {t.name}</option>)}</select></label>
+        <label>Animação de abertura<select value={form.animation_id} onChange={e=>setForm({...form,animation_id:e.target.value})}>
+          <option value="envelope">Envelope clássico</option><option value="cinematic">Revelação cinematográfica</option><option value="zoom">Zoom suave</option><option value="fade">Desvanecer elegante</option><option value="gold">Brilho dourado</option><option value="curtain">Cortinas</option>
+        </select></label>
         <div className="form-two"><label>Cor principal<input type="color" value={form.accent} onChange={e=>setForm({...form,accent:e.target.value})}/></label><label>Cor secundária<input type="color" value={form.accent_soft} onChange={e=>setForm({...form,accent_soft:e.target.value})}/></label></div>
         <label className="check-row"><input type="checkbox" checked={form.rsvp_enabled} onChange={e=>setForm({...form,rsvp_enabled:e.target.checked})}/> Permitir confirmações de presença</label>
         <label>Nota junto às confirmações (opcional)<input value={form.rsvp_note} onChange={e=>setForm({...form,rsvp_note:e.target.value})} maxLength={300}/></label>
@@ -105,7 +108,30 @@ export default function Admin(){
         <div className="row-actions"><button onClick={()=>{setEditing(ev.id);setForm(toForm(ev));window.scrollTo({top:0,behavior:'smooth'})}} aria-label="Editar"><Edit3 size={16}/></button><button onClick={()=>togglePublish(ev)}>{ev.status==='published'?'Despublicar':'Publicar'}</button><button onClick={()=>deleteEvent(ev)} aria-label="Eliminar"><Trash2 size={16}/></button></div></div>)}</div></div>}
 
     {tab==='guests'&&<GuestsTab events={events} onChanged={loadAll} setError={setError}/>}
+    {tab==='system'&&<SystemCheckTab setError={setError}/>}
     </section></div>;
+}
+
+/* ---------- verificador do sistema ---------- */
+type SystemCheck = { name:string; status:'ok'|'warning'|'error'; detail:string; action?:string };
+function SystemCheckTab({setError}:{setError:(m:string)=>void}){
+  const [checks,setChecks]=useState<SystemCheck[]>([]);
+  const [checkedAt,setCheckedAt]=useState('');
+  const [loading,setLoading]=useState(false);
+  const run=useCallback(async()=>{
+    setLoading(true);setError('');
+    try{const result=await api<{checks:SystemCheck[];checked_at:string}>('/admin/system-checks');setChecks(result.checks);setCheckedAt(result.checked_at)}
+    catch(err){setError(errMsg(err))}
+    finally{setLoading(false)}
+  },[setError]);
+  useEffect(()=>{void run()},[run]);
+  const labels={ok:'Aprovado',warning:'Aviso',error:'Erro'};
+  return <div className="dash-panel system-checks">
+    <div className="panel-head"><div><span className="section-kicker">DIAGNÓSTICO TÉCNICO</span><h2>Verificador do Sistema</h2><p className="muted">Os resultados abaixo são obtidos através de verificações executadas no servidor.</p></div><button className="button-gold" onClick={()=>void run()} disabled={loading}><Activity size={15}/>{loading?'A verificar…':'Executar novamente'}</button></div>
+    {checkedAt&&<p className="muted">Última verificação: {new Date(checkedAt).toLocaleString('pt-PT')}</p>}
+    {checks.map((item)=><div className="system-check-row" key={item.name}><div><b>{item.name}</b><p>{item.detail}</p>{item.action&&<small>Sugestão: {item.action}</small>}</div><span className={`system-status ${item.status}`}>{labels[item.status]}</span></div>)}
+    {!checks.length&&!loading&&<p className="muted">Ainda não existem resultados. Execute a verificação.</p>}
+  </div>;
 }
 
 /* ---------- convidados ---------- */

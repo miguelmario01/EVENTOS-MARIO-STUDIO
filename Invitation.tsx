@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'; import type {FormEvent} from 'react';
 import {useParams} from 'react-router-dom';
-import {CalendarDays,MapPin,Heart,Check,Clock} from 'lucide-react';
+import {CalendarDays,MapPin,Heart,Check,Clock,MessageCircle,Share2,Copy} from 'lucide-react';
 import {api,errMsg,fmtDate} from './api';
 import {themes} from './themes';
 import type {PublicEvent} from './types';
@@ -23,7 +23,7 @@ export default function Invitation(){
   const theme=themes.find(t=>t.id===event.template_id)||themes[0];
   const accent=event.accent||theme.accent, soft=event.accent_soft||'#f6f0e5';
   const place=[event.venue_name,event.venue_address,event.venue_city].filter(Boolean).join(' · ');
-  return <main className="invite-page" style={{backgroundImage:`linear-gradient(#17130fb0,#17130fbb),url(${event.cover_image||theme.image})`}}>
+  return <main className={`invite-page animation-${event.animation_id||'envelope'}`} style={{backgroundImage:`linear-gradient(#17130fb0,#17130fbb),url(${event.cover_image||theme.image})`}}>
     {!opened?<div className="envelope-wrap"><div className="envelope"><div className="envelope-flap"></div><div className="envelope-letter">E<span>✦</span>M</div></div><p>Tem uma celebração à sua espera</p><button className="button-gold" onClick={()=>setOpened(true)}>Abrir convite <Heart size={16}/></button></div>
     :<section className="invite-card" style={{background:soft}}>
       <span className="invite-brand">EVENTOS STUDIO MÁRIO</span><div className="invite-ornament" style={{color:accent}}>✦</div>
@@ -52,6 +52,11 @@ export default function Invitation(){
           {error&&<p className="error">{error}</p>}
           <button className="button-gold full" disabled={busy}>{busy?'A enviar…':'Enviar confirmação'}</button>
         </form>}
+      </div>
+      <div className="invite-share">
+        <a className="button-gold" href={`https://wa.me/?text=${encodeURIComponent(`Olá! Tenho o prazer de te convidar para ${event.title}. Consulta o convite aqui: ${window.location.href}`)}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> Enviar pelo WhatsApp</a>
+        <button className="button-outline" type="button" onClick={()=>{navigator.clipboard?.writeText(window.location.href).then(()=>alert('Link copiado.')).catch(()=>alert('Não foi possível copiar automaticamente.'))}}><Copy size={15}/> Copiar link</button>
+        <button className="button-outline" type="button" onClick={()=>{if(navigator.share) navigator.share({title:event.title,text:`Convite: ${event.title}`,url:window.location.href}).catch(()=>undefined); else navigator.clipboard?.writeText(window.location.href).then(()=>alert('Link copiado.')).catch(()=>undefined)}}><Share2 size={15}/> Partilhar</button>
       </div>
       <small>COM CARINHO · EVENTOS STUDIO MÁRIO</small></section>}
   </main>;

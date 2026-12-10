@@ -35,3 +35,15 @@ Não partilhes estes valores com ninguém (nem comigo).
 ## 7. Testar
 Abre `O-TEU-ENDERECO/admin`, entra, cria um evento, publica, abre o link do convite e faz uma confirmação de teste.
 Se algum passo der erro, tira uma captura de ecrã do erro e envia-a.
+
+
+## Atualização segura de uma instalação já existente
+
+**Não execute novamente `schema.sql` numa base D1 que já contém dados.**
+A atualização inclui migrações incrementais em `migrations/`. Antes de publicar:
+1. Confirme que tem uma cópia de segurança D1.
+2. Aplique as migrações à base existente com `npx wrangler d1 migrations apply eventos-studio --remote`.
+3. Confirme no painel Cloudflare que o comando terminou sem erros.
+4. Só depois publique a nova versão do Worker.
+
+A migração `0001_safe_event_archiving.sql` acrescenta `archived_at` e um índice. Não apaga tabelas, eventos, convidados, PINs, confirmações ou check-ins. A ação de eliminar evento no painel passa a arquivá-lo logicamente, preservando os registos.

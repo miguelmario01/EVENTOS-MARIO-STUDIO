@@ -164,7 +164,7 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 }
 
 // ---------- eventos ----------
-const EVENT_COLS = ['title', 'slug', 'category', 'host_names', 'event_date', 'time', 'venue_name', 'venue_address', 'venue_city', 'venue_maps_url', 'description', 'subtitle', 'status', 'cover_image', 'gallery', 'schedule', 'template_id', 'rsvp_enabled', 'rsvp_note', 'accent', 'accent_soft'] as const;
+const EVENT_COLS = ['title', 'slug', 'category', 'host_names', 'event_date', 'time', 'venue_name', 'venue_address', 'venue_city', 'venue_maps_url', 'description', 'subtitle', 'status', 'cover_image', 'gallery', 'schedule', 'template_id', 'animation_id', 'rsvp_enabled', 'rsvp_note', 'accent', 'accent_soft'] as const;
 
 function parseEvent(b: Record<string, unknown>) {
   const status = b.status === undefined || b.status === null ? 'draft' : b.status;
@@ -202,6 +202,7 @@ function parseEvent(b: Record<string, unknown>) {
     gallery,
     schedule,
     template_id: text(b.template_id, 'Modelo', 40),
+    animation_id: text(b.animation_id, 'Animação', 30) || 'envelope',
     rsvp_enabled: b.rsvp_enabled === false || b.rsvp_enabled === 0 ? 0 : 1,
     rsvp_note: text(b.rsvp_note, 'Nota de confirmação', 300),
     accent: colorValue(b.accent, 'Cor principal'),
@@ -274,7 +275,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
 
   // --- públicas ---
   if (m === 'GET' && (r = p.match(/^\/api\/public\/events\/([a-z0-9-]{1,80})$/))) {
-    const row = await env.DB.prepare('SELECT * FROM events WHERE slug=? AND status=\'published\'').bind(r[1]).first<Record<string, unknown>>();
+    const row = await env.DB.prepare('SELECT * FROM events WHERE slug=? AND status=\'published\' AND archived_at IS NULL').bind(r[1]).first<Record<string, unknown>>();
     if (!row) throw new HttpError(404, 'Convite não encontrado.');
     const { id: _id, status: _s, ...pub } = presentEvent(row) as Record<string, unknown>;
     return json({ event: pub });
@@ -318,16 +319,46 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   if (!p.startsWith('/api/admin/')) throw new HttpError(404, 'Rota não encontrada.');
   await requireAdmin(request, env);
 
+  // --- admin: verificador real do sistema (sem expor valores secretos) ---
+  if (m === 'GET' && p === '/api/admin/system-checks') {
+    const checks: Array<{ name: string; status: 'ok' | 'warning' | 'error'; detail: string; action?: string }> = [];
+    try {
+      await env.DB.prepare('SELECT 1 AS ok').first();
+      await env.DB.prepare('SELECT COUNT(*) AS n FROM events').first();
+      await env.DB.prepare('SELECT COUNT(*) AS n FROM guests').first();
+      await env.DB.prepare('SELECT COUNT(*) AS n FROM rate_limits').first();
+      checks.push({ name: 'Base de dados D1', status: 'ok', detail: 'Ligação e tabelas principais acessíveis.' });
+    } catch {
+      checks.push({ name: 'Base de dados D1', status: 'error', detail: 'Não foi possível consultar uma ou mais tabelas necessárias.', action: 'Verifique o binding DB e as migrações D1 aplicadas.' });
+    }
+    checks.push(env.ASSETS
+      ? { name: 'Cloudflare Workers Assets', status: 'ok', detail: 'Binding de assets disponível.' }
+      : { name: 'Cloudflare Workers Assets', status: 'error', detail: 'Binding ASSETS não encontrado.', action: 'Verifique a configuração assets no wrangler.jsonc.' });
+    const configured = (key: string) => Boolean((env as unknown as Record<string, unknown>)[key]);
+    checks.push(configured('ADMIN_EMAIL') && configured('ADMIN_PASSWORD') && configured('SESSION_SECRET')
+      ? { name: 'Autenticação administrativa', status: 'ok', detail: 'Variáveis obrigatórias presentes; os valores não são apresentados.' }
+      : { name: 'Autenticação administrativa', status: 'error', detail: 'Faltam variáveis obrigatórias de autenticação.', action: 'Configure ADMIN_EMAIL, ADMIN_PASSWORD e SESSION_SECRET como secrets.' });
+    checks.push(configured('R2')
+      ? { name: 'Armazenamento R2', status: 'ok', detail: 'Binding R2 detetado.' }
+      : { name: 'Armazenamento R2', status: 'warning', detail: 'R2 ainda não está ligado ao Worker.', action: 'Criar o bucket e configurar o binding quando a funcionalidade de upload for ativada.' });
+    checks.push(configured('AI_API_KEY')
+      ? { name: 'MÁRIO AI', status: 'warning', detail: 'Chave de IA configurada; ainda é necessário validar uma chamada real ao fornecedor.' }
+      : { name: 'MÁRIO AI', status: 'warning', detail: 'Fornecedor de IA ainda não configurado.', action: 'Escolher o fornecedor e guardar a chave como secret no Cloudflare.' });
+    checks.push({ name: 'Pagamentos', status: 'warning', detail: 'Nenhum gateway é considerado ativo sem credenciais, webhook e validação de uma transação real.', action: 'Concluir a integração comercial e técnica de cada fornecedor antes de aceitar pagamentos.' });
+    return json({ checked_at: new Date().toISOString(), checks });
+  }
+
   // --- admin: estatísticas ---
   if (m === 'GET' && p === '/api/admin/stats') {
     const ev = url.searchParams.get('event');
-    const where = ev && /^\d+$/.test(ev) ? 'WHERE event=?' : '';
+    const hasEventFilter = Boolean(ev && /^\d+$/.test(ev));
+    const where = hasEventFilter ? 'WHERE g.event=? AND e.archived_at IS NULL' : 'WHERE e.archived_at IS NULL';
     const stmt = env.DB.prepare(`SELECT COUNT(*) AS guests,
       COALESCE(SUM(rsvp_status='yes'),0) AS yes, COALESCE(SUM(rsvp_status='no'),0) AS no, COALESCE(SUM(rsvp_status='pending'),0) AS pending,
       COALESCE(SUM(checked_in),0) AS checked_in,
-      COALESCE(SUM(CASE WHEN rsvp_status!='no' THEN 1+allowed_companions ELSE 0 END),0) AS expected_people FROM guests ${where}`);
-    const g = await (where ? stmt.bind(num(ev as string)) : stmt).first<Record<string, number>>();
-    const e = await env.DB.prepare('SELECT COUNT(*) AS events, COALESCE(SUM(status=\'published\'),0) AS published FROM events').first<Record<string, number>>();
+      COALESCE(SUM(CASE WHEN rsvp_status!='no' THEN 1+allowed_companions ELSE 0 END),0) AS expected_people FROM guests g JOIN events e ON e.id=g.event ${where}`);
+    const g = await (hasEventFilter ? stmt.bind(num(ev as string)) : stmt).first<Record<string, number>>();
+    const e = await env.DB.prepare('SELECT COUNT(*) AS events, COALESCE(SUM(status=\'published\'),0) AS published FROM events WHERE archived_at IS NULL').first<Record<string, number>>();
     return json({ ...e, ...g });
   }
 
@@ -338,7 +369,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
         (SELECT COUNT(*) FROM guests g WHERE g.event=e.id) AS guest_count,
         (SELECT COUNT(*) FROM guests g WHERE g.event=e.id AND g.rsvp_status='yes') AS yes_count,
         (SELECT COUNT(*) FROM guests g WHERE g.event=e.id AND g.checked_in=1) AS checked_in_count
-        FROM events e ORDER BY e.event_date IS NULL, e.event_date ASC, e.id DESC`).all<Record<string, unknown>>();
+        FROM events e WHERE e.archived_at IS NULL ORDER BY e.event_date IS NULL, e.event_date ASC, e.id DESC`).all<Record<string, unknown>>();
       return json({ events: results.map(presentEvent) });
     }
     if (m === 'POST') {
@@ -354,7 +385,7 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   if ((r = p.match(/^\/api\/admin\/events\/(\d+)$/))) {
     const id = num(r[1]);
     if (m === 'GET') {
-      const row = await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(id).first<Record<string, unknown>>();
+      const row = await env.DB.prepare('SELECT * FROM events WHERE id=? AND archived_at IS NULL').bind(id).first<Record<string, unknown>>();
       if (!row) throw new HttpError(404, 'Evento não encontrado.');
       return json({ event: presentEvent(row) });
     }
@@ -366,14 +397,14 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       try {
         await env.DB.prepare(`UPDATE events SET ${EVENT_COLS.map((c) => c + '=?').join(',')} WHERE id=?`).bind(...eventValues({ ...e, slug }), id).run();
       } catch (err) { if (isUnique(err)) throw new HttpError(409, 'Já existe um evento com esse endereço (slug).'); throw err; }
-      const row = await env.DB.prepare('SELECT * FROM events WHERE id=?').bind(id).first<Record<string, unknown>>();
+      const row = await env.DB.prepare('SELECT * FROM events WHERE id=? AND archived_at IS NULL').bind(id).first<Record<string, unknown>>();
       return json({ event: presentEvent(row as Record<string, unknown>) });
     }
     if (m === 'DELETE') {
-      await env.DB.prepare('DELETE FROM guests WHERE event=?').bind(id).run();
-      const res = await env.DB.prepare('DELETE FROM events WHERE id=?').bind(id).run();
-      if (!res.meta.changes) throw new HttpError(404, 'Evento não encontrado.');
-      return json({ ok: true });
+      // Arquivamento lógico: mantém eventos, convidados, PINs, RSVP e check-ins na D1.
+      const res = await env.DB.prepare("UPDATE events SET archived_at=datetime('now'), status='draft' WHERE id=? AND archived_at IS NULL").bind(id).run();
+      if (!res.meta.changes) throw new HttpError(404, 'Evento não encontrado ou já arquivado.');
+      return json({ ok: true, archived: true, message: 'Evento arquivado. Os convidados e respetivos registos foram preservados.' });
     }
   }
   if (m === 'POST' && (r = p.match(/^\/api\/admin\/events\/(\d+)\/publish$/))) {

@@ -4,7 +4,7 @@ export type EventRecord = {
   id:number; title:string; slug:string; category:string; host_names:string|null; event_date:string|null; time:string|null;
   venue_name:string|null; venue_address:string|null; venue_city:string|null; venue_maps_url:string|null;
   description:string|null; subtitle:string|null; status:'draft'|'published'; cover_image:string|null;
-  gallery:string[]; schedule:ScheduleItem[]; template_id:string|null; rsvp_enabled:boolean; rsvp_note:string|null;
+  gallery:string[]; schedule:ScheduleItem[]; template_id:string|null; animation_id:string; rsvp_enabled:boolean; rsvp_note:string|null;
   accent:string|null; accent_soft:string|null; date_created:string;
   guest_count?:number; yes_count?:number; checked_in_count?:number;
 };
