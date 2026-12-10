@@ -1,0 +1,2 @@
+import {Routes,Route} from 'react-router-dom';import Home from './Home';import Admin from './Admin';import Invitation from './Invitation';import Checkin from './Checkin';
+export default function App(){return <Routes><Route path="/" element={<Home/>}/><Route path="/admin" element={<Admin/>}/><Route path="/convite/:slug" element={<Invitation/>}/><Route path="/checkin" element={<Checkin/>}/></Routes>}

@@ -1,0 +1,2 @@
+import {Link} from 'react-router-dom'; import Brand from './Brand';
+export default function Header(){return <header className="topbar"><Brand/><nav><a href="/#temas">Temas</a><a href="/#servicos">Serviços</a><Link to="/admin">Área reservada</Link><a className="nav-cta" href="/#temas">Criar convite <span>↗</span></a></nav><button className="mobile-menu" onClick={()=>document.body.classList.toggle('menu-open')}>☰</button></header>}

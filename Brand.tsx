@@ -1,0 +1,1 @@
+export default function Brand(){return <a className="brand" href="/"><span className="brand-mark">E<span>✦</span>M</span><span className="brand-name">EVENTOS STUDIO <b>MÁRIO</b><small>CADA CELEBRAÇÃO MERECE UM CONVITE INESQUECÍVEL.</small></span></a>}
