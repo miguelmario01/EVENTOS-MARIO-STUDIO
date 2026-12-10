@@ -12,7 +12,8 @@
     {
       "binding": "DB",
       "database_name": "eventos-studio",
-      "database_id":c67fbf45-bd6f-4d08-8bc2-608e8dbdd3f6"
+      "database_id":
+"c67fbf45-bd6f-4d08-8bc2-608e8dbdd3f6"
     }
   ]
 }
